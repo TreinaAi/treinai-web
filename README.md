@@ -29,7 +29,7 @@ Gerado com [Angular CLI](https://github.com/angular/angular-cli) versão 22.3.0.
 
 ### 📖 Guia
 - Conteúdo explicativo completo (como usar, frequência, prioridade, descanso, aquecimento, intensidade, progressão, exemplos, segurança) e tabela de parâmetros de referência.
-- Seção "Conta e sincronização" (somente com a API configurada): login, status, sincronização manual e registros recusados pela API.
+- Seção "Conta e sincronização" (somente com a API configurada): login, criação de conta com código de convite, geração de convites (conta admin), status, sincronização manual e registros recusados pela API.
 - Seção "Seus dados": exportar CSV ou apagar todos os dados salvos no dispositivo.
 
 ## Arquitetura
@@ -113,6 +113,7 @@ A sincronização fica **desligada** enquanto a URL da API não é definida no b
 
 ### Como funciona
 
+- Contas novas são criadas só com convite: a conta admin gera o código em "Convidar alguém" e a pessoa usa "Criar conta". Cada código vale para uma conta e expira (padrão de 7 dias na API).
 - O aparelho continua sendo a fonte dos registros: treinos e medições são salvos localmente e enviados quando há login e conexão. É possível treinar offline.
 - Ao entrar (aba Guia → Conta e sincronização), o app envia os registros deste aparelho e baixa os da conta que ainda não estão aqui. Depois, novos registros são enviados automaticamente; falhas de rede são tentadas de novo a cada minuto enquanto houver login.
 - Registros novos recebem um UUID aleatório. Registros antigos recebem um UUID v5 derivado da conta e do id local, como descrito no README da API.

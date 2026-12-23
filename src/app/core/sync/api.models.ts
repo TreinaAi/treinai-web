@@ -59,6 +59,13 @@ export interface ApiLoginResponse {
 export interface ApiUser {
   id: string;
   email: string;
+  /** Somente a conta dona pode gerar convites. */
+  admin?: boolean;
+}
+
+export interface ApiInvite {
+  code: string;
+  expiresAt: string;
 }
 
 export interface ApiErrorBody {

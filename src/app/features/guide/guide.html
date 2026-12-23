@@ -43,20 +43,55 @@
         <button class="btn tiny ghost" [disabled]="sync.sincronizando() || sync.contaDiferente()" (click)="sync.sincronizar()">Sincronizar agora</button>
         <button class="btn tiny ghost" (click)="sync.sair()">Sair</button>
       </div>
+      @if (usuario.admin) {
+        <div class="section-title">Convidar alguém</div>
+        <p class="small muted">Gere um código e envie para a pessoa. Ele vale para uma única conta e expira em alguns dias.</p>
+        <button class="btn tiny ghost" [disabled]="gerandoConvite() || !sync.online()" (click)="gerarConvite()">{{ gerandoConvite() ? 'Gerando…' : 'Gerar convite' }}</button>
+        @if (conviteGerado(); as c) {
+          <div class="invite" aria-live="polite">
+            <code class="invite-code">{{ c.code }}</code>
+            <button class="btn tiny ghost" (click)="copiarConvite(c.code)">Copiar</button>
+            <p class="tiny muted">Válido até {{ c.expiresAt | date:'dd/MM HH:mm' }}. Ele só aparece agora; guarde antes de sair desta tela.</p>
+          </div>
+        }
+      }
     } @else {
       <p class="small muted" style="margin-bottom:10px">
         Entre para enviar os registros deste aparelho para sua conta e baixar os feitos em outros aparelhos.
         Você pode treinar sem internet: tudo fica salvo aqui e é enviado na próxima vez que você entrar.
       </p>
-      <form class="login" (ngSubmit)="entrar()">
-        <label class="field">Email
-          <input class="inp" type="email" name="email" autocomplete="username" required [(ngModel)]="email">
-        </label>
-        <label class="field">Senha
-          <input class="inp" type="password" name="senha" autocomplete="current-password" required [(ngModel)]="senha">
-        </label>
-        <button class="btn primary" type="submit" [disabled]="entrando || !email || !senha">{{ entrando ? 'Entrando…' : 'Entrar' }}</button>
-      </form>
+      @if (modo() === 'entrar') {
+        <form class="login" (ngSubmit)="entrar()">
+          <label class="field">Email
+            <input class="inp" type="email" name="email" autocomplete="username" required [(ngModel)]="email">
+          </label>
+          <label class="field">Senha
+            <input class="inp" type="password" name="senha" autocomplete="current-password" required [(ngModel)]="senha">
+          </label>
+          <button class="btn primary" type="submit" [disabled]="entrando || !email || !senha">{{ entrando ? 'Entrando…' : 'Entrar' }}</button>
+        </form>
+        <p class="small" style="margin-top:10px">Recebeu um convite? <button type="button" class="link" (click)="alternarModo('cadastrar')">Criar conta</button></p>
+      } @else {
+        <form class="login" (ngSubmit)="cadastrar()">
+          <label class="field">Código de convite
+            <input class="inp" type="text" name="convite" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="64" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" [(ngModel)]="convite">
+          </label>
+          <label class="field">Email
+            <input class="inp" type="email" name="email" autocomplete="username" required [(ngModel)]="email">
+          </label>
+          <label class="field">Senha (mínimo 12 caracteres)
+            <input class="inp" type="password" name="senha" autocomplete="new-password" required minlength="12" [(ngModel)]="senha">
+          </label>
+          <label class="field">Confirme a senha
+            <input class="inp" type="password" name="confirmacao" autocomplete="new-password" required [(ngModel)]="confirmacao">
+          </label>
+          @if (erroForm(); as erro) {
+            <p class="small sync-alert" role="alert">{{ erro }}</p>
+          }
+          <button class="btn primary" type="submit" [disabled]="entrando || !convite || !email || !senha || !confirmacao">{{ entrando ? 'Criando…' : 'Criar conta' }}</button>
+        </form>
+        <p class="small" style="margin-top:10px">Já tem conta? <button type="button" class="link" (click)="alternarModo('entrar')">Entrar</button></p>
+      }
       <p class="tiny muted" style="margin-top:8px">Por segurança, o login não fica salvo: entre novamente sempre que reabrir o app.</p>
     }
     @if (sync.mensagem(); as mensagem) {

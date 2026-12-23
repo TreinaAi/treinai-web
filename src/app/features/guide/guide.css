@@ -7,3 +7,7 @@
 .login{display:flex;flex-direction:column;gap:10px}
 .sync-alert{margin-top:10px;color:var(--warn)}
 .sync-problem{padding:8px 0;border-bottom:1px solid rgba(38,50,62,.6);color:#c6d2de}
+.link{background:none;border:none;padding:0;color:var(--acc);font:inherit;font-weight:700;cursor:pointer;text-decoration:underline}
+.invite{margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.invite-code{font-size:15px;letter-spacing:1px;padding:6px 10px;border-radius:8px;background:rgba(38,50,62,.6);user-select:all}
+.invite p{flex-basis:100%;margin:0}

@@ -6,7 +6,7 @@ import { TreinoDataService } from '../services/treino-data.service';
 import { WorkoutCatalogService } from '../services/workout-catalog.service';
 import { API_BASE_URL } from './api-config';
 import { chaveLegada, medicaoParaApi, sessaoParaApi, uuidV5 } from './api-mapping';
-import { ApiErrorBody, ApiLoginResponse, ApiMeasurement, ApiPage, ApiSession, ApiUser } from './api.models';
+import { ApiErrorBody, ApiInvite, ApiLoginResponse, ApiMeasurement, ApiPage, ApiSession, ApiUser } from './api.models';
 
 const ROTAS: Record<SyncRecordType, string> = { session: 'sessions', measurement: 'measurements' };
 
@@ -76,17 +76,41 @@ export class SyncService {
   }
 
   async entrar(email: string, senha: string): Promise<boolean> {
+    return this.iniciarSessao('/auth/login', { email, password: senha }, e => this.erroLogin(e));
+  }
+
+  /** Cria uma conta com um código de convite e já entra nela. */
+  async cadastrar(convite: string, email: string, senha: string): Promise<boolean> {
+    return this.iniciarSessao('/auth/register', { inviteCode: convite, email, password: senha }, e => this.erroCadastro(e));
+  }
+
+  /** Somente admin: gera um código de convite de uso único para outra pessoa. */
+  async gerarConvite(): Promise<ApiInvite | null> {
+    if (!this.token || !this.usuario()?.admin) return null;
+    this.mensagem.set(null);
+    try {
+      return await firstValueFrom(this.http.post<ApiInvite>(this.url('/invites'), null, { headers: this.headers() }));
+    } catch (e) {
+      const status = e instanceof HttpErrorResponse ? e.status : 0;
+      if (status === 401) this.tratar(e);
+      else if (status === 403) this.mensagem.set('Somente a conta dona pode gerar convites.');
+      else this.mensagem.set(this.erroRede(e));
+      return null;
+    }
+  }
+
+  private async iniciarSessao(rota: string, corpo: object, erro: (e: unknown) => string): Promise<boolean> {
     if (!this.habilitado) return false;
     this.mensagem.set(null);
     try {
-      const login = await firstValueFrom(this.http.post<ApiLoginResponse>(this.url('/auth/login'), { email, password: senha }));
+      const login = await firstValueFrom(this.http.post<ApiLoginResponse>(this.url(rota), corpo));
       this.limparSessao();
       this.token = login.accessToken;
       this.expiraEm = Date.parse(login.expiresAt) || Date.now() + 12 * 3600_000;
       this.usuario.set(await firstValueFrom(this.http.get<ApiUser>(this.url('/auth/me'), { headers: this.headers() })));
     } catch (e) {
       this.limparSessao();
-      this.mensagem.set(this.erroLogin(e));
+      this.mensagem.set(erro(e));
       return false;
     }
     void this.sincronizar();
@@ -300,6 +324,16 @@ export class SyncService {
     const status = e instanceof HttpErrorResponse ? e.status : 0;
     if (status === 401 || status === 400) return 'Email ou senha incorretos.';
     if (status === 429) return 'Muitas tentativas de login. Aguarde 15 minutos e tente novamente.';
+    return this.erroRede(e);
+  }
+
+  private erroCadastro(e: unknown): string {
+    if (!(e instanceof HttpErrorResponse)) return this.erroRede(e);
+    const codigo = (e.error as ApiErrorBody | null)?.code;
+    if (codigo === 'invalid_invite') return 'Convite inválido, expirado ou já usado. Peça um novo código.';
+    if (codigo === 'invalid_password_length') return 'A senha precisa ter entre 12 e 72 caracteres.';
+    if (codigo === 'email_already_registered') return 'Já existe uma conta com este email. Use "Entrar".';
+    if (e.status === 400) return 'Verifique o código, o email e a senha.';
     return this.erroRede(e);
   }
 
