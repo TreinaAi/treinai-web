@@ -1,16 +1,18 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Guide } from './guide';
+import { GuideComponent } from './guide';
+import { appConfig } from '../../app.config';
 
 describe('Guide', () => {
-  let component: Guide;
-  let fixture: ComponentFixture<Guide>;
+  let component: GuideComponent;
+  let fixture: ComponentFixture<GuideComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [Guide],
+      imports: [GuideComponent],
+      providers: appConfig.providers,
     }).compileComponents();
 
-    fixture = TestBed.createComponent(Guide);
+    fixture = TestBed.createComponent(GuideComponent);
     component = fixture.componentInstance;
     await fixture.whenStable();
   });

@@ -1,5 +1,6 @@
 import { Service } from '@angular/core';
 import { WORKOUT_TEMPLATES_MOCK } from '../data/workout-templates.mock';
+import { ABC_PROGRAM } from '../data/abc-program';
 import { WorkoutTemplate } from '../models/app.models';
 import { WorkoutTemplatesSource } from './workout-templates.source';
 
@@ -15,7 +16,7 @@ export class MockWorkoutTemplatesSource implements WorkoutTemplatesSource {
 
   fetchTemplates(): Promise<WorkoutTemplate[]> {
     return new Promise(resolve => {
-      setTimeout(() => resolve(structuredClone(WORKOUT_TEMPLATES_MOCK)), this.latenciaMs);
+      setTimeout(() => resolve(structuredClone([...ABC_PROGRAM, ...WORKOUT_TEMPLATES_MOCK])), this.latenciaMs);
     });
   }
 }

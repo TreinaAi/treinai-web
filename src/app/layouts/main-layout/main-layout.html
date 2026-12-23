@@ -6,7 +6,10 @@
   </div>
 </header>
 
-<main>
+<main [class.timer-active]="timer.visible()">
+  @if (db.erroArmazenamento(); as erro) {
+    <p class="card" role="alert">{{ erro }}</p>
+  }
   <router-outlet />
 </main>
 

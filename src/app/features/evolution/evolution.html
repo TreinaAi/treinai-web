@@ -13,7 +13,22 @@
     <label class="field">Observações <input class="inp" [(ngModel)]="novaMedicao.observacoes" placeholder="opcional"></label>
   </div>
 
-  <button class="btn primary" (click)="salvar()">Salvar medição</button>
+  <button class="btn primary" [disabled]="db.leituraBloqueada()" (click)="salvar()">Salvar medição</button>
+</div>
+
+<div class="card">
+  <div class="section-title" style="margin-top:0">Frequência nesta semana</div>
+  <p>{{ resumoSemanal().total }} de {{ db.programa() === 'abc' ? 6 : 3 }} sessões previstas</p>
+</div>
+
+<div class="card">
+  <label class="field">Período das medidas
+    <select class="inp" [ngModel]="periodo()" (ngModelChange)="periodo.set($event)">
+      <option value="todos">Todo o histórico</option>
+      <option value="30">Últimos 30 dias</option>
+      <option value="90">Últimos 90 dias</option>
+    </select>
+  </label>
 </div>
 
 @if (resumo(); as r) {
@@ -35,9 +50,24 @@
         <div class="v">{{ r.ultima.braco || '—' }}<span style="font-size:11px"> cm</span></div>
         <div class="d" [class]="variacaoClasse(r.deltaBraco, false)">{{ variacaoTexto(r.deltaBraco) }}</div>
       </div>
+      <div class="stat">
+        <div class="k">Peito</div>
+        <div class="v">{{ r.ultima.peito || '—' }}<span style="font-size:11px"> cm</span></div>
+        <div class="d" [class]="variacaoClasse(r.deltaPeito)">{{ variacaoTexto(r.deltaPeito) }}</div>
+      </div>
+      <div class="stat">
+        <div class="k">Coxa</div>
+        <div class="v">{{ r.ultima.coxa || '—' }}<span style="font-size:11px"> cm</span></div>
+        <div class="d" [class]="variacaoClasse(r.deltaCoxa)">{{ variacaoTexto(r.deltaCoxa) }}</div>
+      </div>
     </div>
 
-    <div class="section-title">Peso ao longo do tempo</div>
+    <div class="section-title">Medidas ao longo do tempo</div>
+    <label class="field">Medida do gráfico
+      <select class="inp" [ngModel]="metrica()" (ngModelChange)="metrica.set($event)">
+        @for (item of metricas; track item.id) { <option [value]="item.id">{{ item.nome }}</option> }
+      </select>
+    </label>
     @if (chart(); as g) {
       <svg [attr.viewBox]="g.viewBox" class="chart" preserveAspectRatio="none">
         <defs>
@@ -58,9 +88,11 @@
         <span class="tiny muted">{{ g.fim }}</span>
       </div>
     } @else {
-      <div class="empty" style="margin-top:10px">Adicione pelo menos 2 medições de peso para ver o gráfico.</div>
+      <div class="empty" style="margin-top:10px">São necessárias duas medições desta medida no período.</div>
     }
   </div>
+} @else {
+  <p class="empty">Nenhuma medição no período selecionado.</p>
 }
 
 <div class="section-title">Histórico de Medições</div>

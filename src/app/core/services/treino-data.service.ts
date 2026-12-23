@@ -1,22 +1,33 @@
 import { signal, computed, effect, inject, Service } from '@angular/core';
-import { DraftSession, Session, Measurement } from '../models/app.models';
+import { DraftSession, Session, Measurement, ExerciseDef, ExerciseEntry, ExerciseNotes, ExerciseVariant, ProgramId, RecordedExercise, SetData } from '../models/app.models';
+import { lerEstadoLocal, LocalWorkoutState, STORAGE_KEY } from '../data/local-workout-state';
 import { todayISO } from '../utils/format.util';
+import { compararSeries, melhorSerie, podeAumentar, serieValida } from '../utils/workout-progress.util';
 import { WorkoutCatalogService } from './workout-catalog.service';
 
-const KEY = 'treinai_app_v1';
+function notas(en?: ExerciseEntry): ExerciseNotes {
+  return {
+    rir: en?.rir ?? '', descansoUsado: en?.descansoUsado ?? '', observacoes: en?.observacoes ?? '',
+    tecnicaControlada: en?.tecnicaControlada, motivo: en?.motivo
+  };
+}
 
 @Service()
 export class TreinoDataService {
   private catalog = inject(WorkoutCatalogService);
 
   /** Catálogo de treinos disponíveis (hoje mockado, no futuro vindo de uma API). */
-  public readonly templates = this.catalog.templates;
+  public readonly programa = signal<ProgramId>('abc');
+  public readonly templates = computed(() =>
+    this.catalog.templates().filter(t => (t.programa ?? 'ab') === this.programa()));
   public readonly templatesLoading = this.catalog.loading;
   public readonly templatesError = this.catalog.error;
 
   public readonly sessions = signal<Session[]>([]);
   public readonly evo = signal<Measurement[]>([]);
   public readonly draft = signal<DraftSession | null>(null);
+  public readonly erroArmazenamento = signal<string | null>(null);
+  public readonly leituraBloqueada = signal(false);
 
   /** Última sessão registrada (a mais recente do histórico), ou `null` se nunca treinou. */
   public readonly ultimaSessao = computed<Session | null>(() => {
@@ -32,31 +43,38 @@ export class TreinoDataService {
     const templates = this.templates();
     if (!templates.length) return null;
 
-    const ultima = this.ultimaSessao();
-    if (!ultima) return templates[0].id;
-
-    const indiceAtual = templates.findIndex(t => t.id === ultima.treino);
-    if (indiceAtual === -1) return templates[0].id;
-
-    return templates[(indiceAtual + 1) % templates.length].id;
+    const ultima = this.sessions().slice().reverse().find(s => templates.some(t => t.id === s.treino));
+    const indice = templates.findIndex(t => t.id === ultima?.treino);
+    return templates[(indice + 1) % templates.length].id;
   });
 
   /** Template do treino em andamento (draft), já resolvido a partir do catálogo. */
   public readonly draftTemplate = computed(() => {
     const d = this.draft();
-    return d ? (this.catalog.templateById(d.treino) ?? null) : null;
+    if (!d) return null;
+    const template = d.template ?? this.catalog.templateById(d.treino);
+    return template?.exercicios.length === d.entradas.length ? template : null;
   });
 
   constructor() {
     this.loadFromStorage();
-    
+
     effect(() => {
-      const state = {
+      if (this.leituraBloqueada()) return;
+      const state: LocalWorkoutState = {
+        version: 2,
+        programa: this.programa(),
         sessions: this.sessions(),
         evo: this.evo(),
         draft: this.draft()
       };
-      localStorage.setItem(KEY, JSON.stringify(state));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        this.erroArmazenamento.set(null);
+      } catch (e) {
+        console.error('Erro ao salvar dados locais', e);
+        this.erroArmazenamento.set('Não foi possível salvar no dispositivo. Os dados novos podem se perder ao fechar a página.');
+      }
     });
   }
 
@@ -65,8 +83,8 @@ export class TreinoDataService {
   }
 
   /** Nome amigável do treino (ex.: "Treino A"), com fallback para o id caso ainda não tenha carregado. */
-  templateNome(id: string): string {
-    return this.catalog.templateNome(id);
+  templateNome(id: string, snapshot?: string): string {
+    return snapshot ?? this.catalog.templateNome(id);
   }
 
   /** Recarrega o catálogo de treinos (ex.: botão "tentar novamente" após falha de carregamento). */
@@ -75,37 +93,39 @@ export class TreinoDataService {
   }
 
   private loadFromStorage() {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw);
-        this.sessions.set(parsed.sessions || []);
-        this.evo.set(parsed.evo || []);
-        this.draft.set(parsed.draft || null);
-      } catch (e) {
-        console.error('Erro ao carregar dados', e);
-      }
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw === null) return;
+      const state = lerEstadoLocal(raw);
+      this.sessions.set(state.sessions);
+      this.evo.set(state.evo);
+      this.draft.set(state.draft);
+      this.programa.set(state.programa);
+    } catch (e) {
+      console.error('Erro ao carregar dados locais', e);
+      this.leituraBloqueada.set(true);
+      this.erroArmazenamento.set('Não foi possível ler os dados locais. A gravação está bloqueada para preservar os registros existentes.');
     }
   }
 
-  startSession(templateId: string) {
-    const template = this.catalog.templateById(templateId);
+  selecionarPrograma(programa: ProgramId) {
+    if (!this.draft() && !this.leituraBloqueada()) this.programa.set(programa);
+  }
+
+  startSession(templateId: string): boolean {
+    if (this.draft() || this.leituraBloqueada()) return false;
+    const template = this.templates().find(t => t.id === templateId);
     if (!template) {
       console.error(`Treino "${templateId}" não encontrado no catálogo.`);
-      return;
+      return false;
     }
 
     const ultimaSemana = this.sessions().length ? (this.sessions()[this.sessions().length - 1].semana || 1) : 1;
 
     const entradas = template.exercicios.map((ex, i) => {
-      const anterior = this.ultimaExecucao(ex.nome);
       return {
         indiceExercicio: i,
-        sets: Array.from({ length: ex.series }, (_, si) => ({
-          kg: anterior?.[si]?.kg ?? '',
-          reps: anterior?.[si]?.reps ?? '',
-          concluida: false
-        })),
+        sets: Array.from({ length: ex.series }, (_, si) => this.sugerirSet(ex, si, ex.movimento)),
         rir: '',
         descansoUsado: '',
         observacoes: '',
@@ -114,22 +134,57 @@ export class TreinoDataService {
     });
 
     this.draft.set({
-      id: Date.now(),
+      id: this.sessions().reduce((id, sessao) => Math.max(id, sessao.id + 1), Date.now()),
       data: todayISO(),
       treino: templateId,
       semana: ultimaSemana,
+      template,
       entradas
     });
+    return true;
   }
 
-  /** Busca, do histórico mais recente para o mais antigo, as séries realizadas em um exercício. */
-  private ultimaExecucao(nomeExercicio: string): { kg: string; reps: string }[] | null {
-    const sessions = this.sessions();
-    for (let i = sessions.length - 1; i >= 0; i--) {
-      const entrada = sessions[i].entradas.find(e => e.exercicio === nomeExercicio);
-      if (entrada && entrada.sets.length) return entrada.sets;
-    }
-    return null;
+  desempenho(ex: ExerciseDef, variante?: ExerciseVariant, limite = 5) {
+    return this.sessions().slice().reverse().flatMap(sessao => sessao.entradas
+      .filter(en => (variante ? variante.id === en.exercicioId : !en.exercicioId && en.exercicio === ex.nome) &&
+        (en.prescricao?.unidade ?? 'reps') === (ex.prescricao?.unidade ?? 'reps'))
+      .map(entrada => ({ entrada, data: sessao.data }))).slice(0, limite);
+  }
+
+  progresso(ex: ExerciseDef, variante?: ExerciseVariant) {
+    const historico = this.desempenho(ex, variante);
+    const melhores = historico.map(h => melhorSerie(h.entrada)).filter(s => s !== null);
+    return {
+      ultima: historico[0]?.entrada,
+      melhor: melhores.reduce<typeof melhores[number] | null>((best, s) =>
+        !best || compararSeries(s, best) > 0 ? s : best, null),
+      aumentar: historico.length > 0 && podeAumentar(ex, historico[0].entrada)
+    };
+  }
+
+  private sugerirSet(ex: ExerciseDef, i: number, variante?: ExerciseVariant): SetData {
+    const anterior = this.desempenho(ex, variante, 1)[0]?.entrada.sets[i];
+    return { kg: anterior?.kg ?? '', reps: anterior?.reps ?? '', concluida: false, editada: false };
+  }
+
+  trocarExercicio(i: number, id: string): boolean {
+    const ex = this.draftTemplate()?.exercicios[i];
+    const en = this.draft()?.entradas[i];
+    const nova = [ex?.movimento, ex?.alternativa, ex?.alternativaTecnica].find(v => v?.id === id);
+    const atual = en?.variante ?? ex?.movimento;
+    if (!ex || !en || !nova || !atual || nova.id === atual.id || en.sets.every(s => s.concluida)) return false;
+
+    this.updateDraft(d => {
+      const entrada = d.entradas[i];
+      entrada.notasPorVariante = { ...entrada.notasPorVariante, [atual.id]: notas(entrada) };
+      Object.assign(entrada, entrada.notasPorVariante[nova.id] ?? notas(), { variante: nova });
+      entrada.sets = entrada.sets.map((s, si) => {
+        if (s.concluida) return { ...s, variante: s.variante ?? atual };
+        const rascunhos = { ...s.rascunhos, [atual.id]: { kg: s.kg, reps: s.reps, editada: !!s.editada } };
+        return { ...this.sugerirSet(ex, si, nova), ...rascunhos[nova.id], rascunhos };
+      });
+    });
+    return true;
   }
 
   updateDraft(updater: (draft: DraftSession) => void) {
@@ -141,37 +196,63 @@ export class TreinoDataService {
     }
   }
 
-  /** Finaliza o treino em andamento. Retorna `false` se nenhuma série foi registrada. */
-  finishSession(): boolean {
+  public readonly seriesPendentes = computed(() => {
     const d = this.draft();
-    if (!d) return false;
+    return d?.entradas.some(en => en.sets.some(s => !s.concluida && this.preenchida(s, !d.template))) ?? false;
+  });
 
-    const template = this.catalog.templateById(d.treino);
-    if (!template) return false;
+  public readonly seriesEmOutraVariante = computed(() => {
+    const d = this.draft();
+    const t = this.draftTemplate();
+    return d?.entradas.some((en, i) => en.sets.some(s =>
+      Object.entries(s.rascunhos ?? {}).some(([id, r]) => id !== (s.variante ?? en.variante ?? t?.exercicios[i]?.movimento)?.id &&
+        r.editada && (r.kg || r.reps)))) ?? false;
+  });
 
-    const temDados = d.entradas.some(en =>
-      en.sets.some(s => (s.kg !== '' && s.kg != null) || (s.reps !== '' && s.reps != null) || s.concluida)
-    );
-    if (!temDados) return false;
+  private preenchida(s: SetData, legado: boolean): boolean {
+    return (legado || !!s.editada) && !!(s.kg.trim() || s.reps.trim());
+  }
+
+  finishSession(incluirPendentes = false): boolean {
+    const d = this.draft();
+    const template = this.draftTemplate();
+    if (!d || !template) return false;
+    if (d.entradas.some(en => en.sets.some(s =>
+      (s.concluida || (incluirPendentes && this.preenchida(s, !d.template))) &&
+      !serieValida(template.exercicios[en.indiceExercicio], s)))) return false;
+
+    const entradas = d.entradas.flatMap(en => {
+      const ex = template.exercicios[en.indiceExercicio];
+      const atual = en.variante ?? ex.movimento;
+      const grupos = new Map<string, RecordedExercise>();
+      for (const s of en.sets) {
+        if (!s.concluida && (!incluirPendentes || !this.preenchida(s, !d.template))) continue;
+        const usado = s.variante ?? atual;
+        const chave = usado?.id ?? ex.nome;
+        let grupo = grupos.get(chave);
+        if (!grupo) {
+          const detalhes = usado?.id === atual?.id ? notas(en) : en.notasPorVariante?.[chave] ?? notas();
+          grupo = {
+            ...detalhes, exercicio: usado?.nome ?? ex.nome, grupoMuscular: usado?.grupoMuscular ?? ex.grupoMuscular,
+            exercicioId: usado?.id, planejado: ex.movimento, substituido: !!usado && usado.id !== ex.movimento?.id,
+            prescricao: ex.prescricao && { ...ex.prescricao, series: ex.series }, sets: []
+          };
+          grupos.set(chave, grupo);
+        }
+        if (!s.concluida) grupo.tecnicaControlada = false;
+        grupo.sets.push({ kg: ex.prescricao?.unidade === 's' ? '' : s.kg, reps: s.reps });
+      }
+      return [...grupos.values()];
+    });
+    if (!entradas.length) return false;
 
     const newSession: Session = {
       id: d.id,
       data: d.data,
       semana: d.semana,
       treino: d.treino,
-      entradas: d.entradas
-        .map(en => {
-          const ex = template.exercicios[en.indiceExercicio];
-          return {
-            exercicio: ex.nome,
-            grupoMuscular: ex.grupoMuscular,
-            sets: en.sets.filter(s => s.kg || s.reps || s.concluida).map(s => ({ kg: s.kg, reps: s.reps })),
-            rir: en.rir,
-            descansoUsado: en.descansoUsado,
-            observacoes: en.observacoes
-          };
-        })
-        .filter(en => en.sets.length > 0)
+      treinoNome: template.nome,
+      entradas
     };
 
     this.sessions.update(prev => [...prev, newSession]);
@@ -188,7 +269,10 @@ export class TreinoDataService {
   }
 
   addEvo(measurement: Omit<Measurement, 'id'>) {
-    this.evo.update(prev => [...prev, { ...measurement, id: Date.now() }]);
+    if (this.leituraBloqueada()) return;
+    this.evo.update(prev => [
+      ...prev, { ...measurement, id: prev.reduce((id, medicao) => Math.max(id, medicao.id + 1), Date.now()) }
+    ]);
   }
 
   removeEvo(id: number) {
@@ -197,6 +281,7 @@ export class TreinoDataService {
 
   /** Apaga sessões, medições e o treino em andamento. Não pode ser desfeito. */
   resetAll() {
+    if (this.leituraBloqueada()) return;
     this.sessions.set([]);
     this.evo.set([]);
     this.draft.set(null);
@@ -210,16 +295,17 @@ export class TreinoDataService {
     }
 
     const linhas: (string | number)[][] = [
-      ['Data', 'Semana', 'Treino', 'Exercício', 'Grupo', 'Séries (kg × reps)', 'RIR final', 'Descanso', 'Observações']
+      ['Data', 'Semana', 'Treino', 'Exercício executado', 'Grupo', 'Séries (kg × reps ou s)', 'RIR final', 'Descanso', 'Observações',
+        'Exercício planejado', 'Substituição', 'Motivo']
     ];
 
     [...this.sessions()]
       .sort((a, b) => (a.data > b.data ? 1 : -1))
       .forEach(s => s.entradas.forEach(en => {
         linhas.push([
-          s.data, s.semana, this.templateNome(s.treino), en.exercicio, en.grupoMuscular,
-          en.sets.map(x => `${x.kg || '–'}x${x.reps || '–'}`).join(' | '),
-          en.rir, en.descansoUsado, en.observacoes
+          s.data, s.semana ?? '', this.templateNome(s.treino, s.treinoNome), en.exercicio, en.grupoMuscular,
+          en.sets.map(x => en.prescricao?.unidade === 's' ? `${x.reps} s` : `${x.kg || '–'}x${x.reps || '–'}`).join(' | '),
+          en.rir, en.descansoUsado, en.observacoes, en.planejado?.nome ?? '', en.substituido ? 'Sim' : '', en.motivo ?? ''
         ]);
       }));
 
@@ -231,7 +317,11 @@ export class TreinoDataService {
       .forEach(e => linhas.push([e.data, e.peso, e.cintura, e.peito, e.braco, e.coxa, e.sono, e.observacoes]));
 
     const csv = linhas
-      .map(linha => linha.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(','))
+      .map(linha => linha.map(c => {
+        const texto = String(c);
+        const seguro = typeof c === 'string' && /^[\t\r\n ]*[=+\-@]|^[\t\r\n]/.test(texto) ? `'${texto}` : texto;
+        return `"${seguro.replace(/"/g, '""')}"`;
+      }).join(','))
       .join('\n');
 
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });

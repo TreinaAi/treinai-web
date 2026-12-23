@@ -6,8 +6,7 @@ export function parseNumber(value: string | null | undefined): number | null {
 }
 
 /** Data atual no formato ISO (yyyy-MM-dd), usado para inputs type="date". */
-export function todayISO(): string {
-  const d = new Date();
+export function todayISO(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 

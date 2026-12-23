@@ -11,12 +11,32 @@
       <div class="row" style="justify-content:space-between">
         <div>
           <div class="small muted">Último treino</div>
-          <div style="font-weight:650">{{ db.templateNome(ultima.treino) }} · {{ ultima.data | date:'dd/MM/yyyy' }}</div>
+          <div style="font-weight:650">{{ db.templateNome(ultima.treino, ultima.treinoNome) }} · {{ ultima.data | date:'dd/MM/yyyy' }}</div>
         </div>
         <span class="pill pill-accent">{{ ultima.entradas.length }} ex.</span>
       </div>
     </div>
   }
+
+  <div class="card">
+    <label class="field">Programa
+      <select class="inp" [ngModel]="db.programa()" (ngModelChange)="db.selecionarPrograma($event)" [disabled]="db.leituraBloqueada()">
+        <option value="abc">Hipertrofia ABC</option>
+        <option value="ab">A/B original</option>
+      </select>
+    </label>
+    <div class="section-title">Nesta semana</div>
+    <p>{{ resumoSemanal().total }} de {{ db.programa() === 'abc' ? 6 : 3 }} sessões previstas · Próximo: {{ db.proximoTreino() ? db.templateNome(db.proximoTreino()!) : '—' }}</p>
+    <p class="small muted">Sequência: @for (treino of db.templates(); track treino.id; let last = $last) {
+      {{ treino.nome }}{{ last ? '' : ' → ' }}
+    }</p>
+    <details class="small">
+      <summary>Dias da semana</summary>
+      @for (dia of resumoSemanal().dias; track dia.data) {
+        <div>{{ dia.dia }}, {{ dia.data | date:'dd/MM' }} · {{ dia.estado }}</div>
+      }
+    </details>
+  </div>
 
   @for (template of db.templates(); track template.id) {
     <div class="wcard">
@@ -39,12 +59,12 @@
           <span class="muted">+ {{ template.exercicios.length - 4 }} exercícios…</span>
         }
       </div>
-      <button class="btn primary" (click)="iniciar(template.id)">Iniciar {{ template.nome }}</button>
+      <button class="btn primary" [disabled]="db.leituraBloqueada()" (click)="iniciar(template.id)">Iniciar {{ template.nome }}</button>
     </div>
   }
 
   <p class="small muted" style="text-align:center;margin:16px 8px 0">
-    Alterne entre os treinos disponíveis, seguindo a ordem sugerida.
+    A sequência só avança ao salvar uma sessão, mesmo que você passe dias sem treinar.
   </p>
 } @else if (db.draftTemplate(); as template) {
   <div class="card">
@@ -62,40 +82,95 @@
     </div>
   </div>
 
-  @for (ex of template.exercicios; track ex.nome; let i = $index) {
+  @for (ex of template.exercicios; track $index; let i = $index) {
+    @let entrada = db.draft()!.entradas[i];
+    @let variante = entrada.variante ?? ex.movimento;
+    @let atual = entrada.sets.findIndex(pendente);
     <div class="card ex">
-      <div class="ex-head" (click)="toggleExpand(i)">
-        <div class="ex-num">{{ i + 1 }}</div>
-        <div class="ex-titles">
-          <div class="ex-name">{{ ex.nome }}</div>
-          <div class="ex-meta">{{ ex.grupoMuscular }} · {{ ex.series }}×{{ ex.repeticoes }} · {{ ex.descansoTexto }} · RIR 2–3</div>
-        </div>
-        <div class="ex-progress">{{ contarConcluidas(i) }}/{{ db.draft()!.entradas[i].sets.length }}</div>
-      </div>
+      <button type="button" class="ex-head" (click)="toggleExpand(i)" [attr.aria-expanded]="entrada.expandido">
+        <span class="ex-num">{{ i + 1 }}</span>
+        <span class="ex-titles">
+          <span class="ex-name">{{ variante?.nome ?? ex.nome }}</span>
+          <span class="ex-meta">{{ variante?.grupoMuscular ?? ex.grupoMuscular }} · {{ ex.series }}×{{ ex.repeticoes }} · {{ ex.descansoTexto }} · RIR {{ rir(ex) }}</span>
+        </span>
+        <span class="ex-progress">{{ contarConcluidas(i) }}/{{ entrada.sets.length }}</span>
+      </button>
 
-      @if (db.draft()!.entradas[i].expandido) {
+      @if (entrada.expandido) {
         <div class="ex-body">
-          @for (set of db.draft()!.entradas[i].sets; track $index; let s = $index) {
-            <div class="set-row">
+          @if (ex.movimento && ex.alternativa) {
+            <label class="field">Exercício das séries restantes
+              <select class="inp" [ngModel]="variante?.id" (ngModelChange)="trocar(i, $event)" [disabled]="atual < 0">
+                <option [value]="ex.movimento.id">{{ ex.movimento.nome }} (principal)</option>
+                <option [value]="ex.alternativa.id">{{ ex.alternativa.nome }} (alternativa)</option>
+                @if (ex.alternativaTecnica; as alternativa) {
+                  <option [value]="alternativa.id">{{ alternativa.nome }} (opção técnica)</option>
+                }
+              </select>
+            </label>
+          }
+          <p class="small muted series-info">{{ contarConcluidas(i) }} concluídas · {{ entrada.sets.length - contarConcluidas(i) }} restantes</p>
+          @if (progresso()[i]?.ultima; as ultima) {
+            <details class="small series-info">
+              <summary>Última execução e melhor série recente</summary>
+              <p>Última: @for (serie of ultima.sets; track $index; let last = $last) {
+                {{ ex.prescricao?.unidade === 's' ? serie.reps + ' s' : (serie.kg || '—') + ' kg × ' + (serie.reps || '—') }}{{ last ? '' : ' · ' }}
+              } · RIR {{ ultima.rir || '—' }}</p>
+              @if (progresso()[i].melhor; as melhor) {
+                <p>Melhor recente: {{ melhor.kg === null ? '' : melhor.kg + ' kg × ' }}{{ melhor.quantidade }} {{ ex.prescricao?.unidade === 's' ? 's' : 'reps' }} · RIR {{ melhor.rir ?? '—' }}</p>
+              }
+            </details>
+          }
+          @if (getSugestao(i); as sugestao) {
+            @if (sugestao.visivel) {
+              <p class="hint">Você atingiu o topo da faixa em todas as séries. Se estiver recuperado, considere um pequeno aumento de carga.</p>
+              <button class="btn tiny ghost series-info" (click)="ignorar(sugestao.chave)">Ignorar sugestão</button>
+            }
+          }
+          @for (set of entrada.sets; track $index; let s = $index) {
+            @if (set.variante && set.variante.id !== variante?.id) {
+              <p class="small muted">{{ set.variante.nome }} · série {{ s + 1 }}</p>
+            }
+            <div class="set-row" [class.current]="s === atual">
               <span class="set-n">{{ s + 1 }}</span>
-              <input class="inp" inputmode="decimal" placeholder="kg"
+              @if (ex.prescricao?.unidade !== 's') {
+              <input class="inp" inputmode="decimal" placeholder="kg" [attr.aria-label]="'Carga da série ' + (s + 1)"
                      [ngModel]="set.kg" (ngModelChange)="updateSet(i, s, 'kg', $event)">
               <span class="x">×</span>
-              <input class="inp" inputmode="numeric" [placeholder]="ex.repeticoes"
+              }
+              <input class="inp" inputmode="numeric" [placeholder]="ex.repeticoes" [attr.aria-label]="(ex.prescricao?.unidade === 's' ? 'Segundos' : 'Repetições') + ' da série ' + (s + 1)"
                      [ngModel]="set.reps" (ngModelChange)="updateSet(i, s, 'reps', $event)">
-              <button class="check" [class.done]="set.concluida" (click)="toggleSetDone(i, s)">✓</button>
+              <button class="check" [class.done]="set.concluida" [attr.aria-pressed]="set.concluida"
+                [attr.aria-label]="'Conclusão da série ' + (s + 1)" (click)="toggleSetDone(i, s)">✓</button>
             </div>
+            @if (foraDaFaixa(ex, set.reps)) {
+              <p class="small muted">Série {{ s + 1 }}: fora da faixa planejada ({{ ex.repeticoes }}).</p>
+            }
           }
 
           <div class="ex-foot">
-            <input class="inp" placeholder="RIR final"
+            <input class="inp" placeholder="RIR final" aria-label="RIR final" inputmode="numeric"
                    [ngModel]="db.draft()!.entradas[i].rir" (ngModelChange)="db.updateDraft(d => d.entradas[i].rir = $event)">
             <input class="inp" placeholder="Descanso usado"
                    [ngModel]="db.draft()!.entradas[i].descansoUsado" (ngModelChange)="db.updateDraft(d => d.entradas[i].descansoUsado = $event)">
           </div>
           <input class="inp" placeholder="Observações / técnica"
                  [ngModel]="db.draft()!.entradas[i].observacoes" (ngModelChange)="db.updateDraft(d => d.entradas[i].observacoes = $event)">
-          <div class="hint">💡 <strong>Execução:</strong> {{ ex.ritmo }}. {{ ex.observacao }}</div>
+          @if (ex.movimento && variante?.id !== ex.movimento.id) {
+            <label class="field series-info">Motivo da troca (opcional)
+              <input class="inp" [ngModel]="entrada.motivo" (ngModelChange)="db.updateDraft(d => d.entradas[i].motivo = $event)">
+            </label>
+          }
+          @if (ex.prescricao?.unidade === 'reps') {
+            <label class="small series-info technique">
+              <input type="checkbox" [ngModel]="entrada.tecnicaControlada ?? false"
+                (ngModelChange)="db.updateDraft(d => d.entradas[i].tecnicaControlada = $event)"> Mantive a técnica controlada
+            </label>
+          }
+          <details class="hint">
+            <summary>Execução e ritmo</summary>
+            <p>{{ ex.ritmo }}. {{ variante?.observacao ?? ex.observacao }}</p>
+          </details>
         </div>
       }
     </div>
@@ -104,5 +179,9 @@
   <div class="actions">
     <button class="btn ghost" (click)="descartar()">Descartar</button>
     <button class="btn primary" (click)="finalizar()">Finalizar treino</button>
+  </div>
+} @else {
+  <div class="empty">Não foi possível abrir a definição deste rascunho. Nenhuma sessão foi alterada.
+    <button class="btn ghost" (click)="descartar()">Descartar rascunho</button>
   </div>
 }

@@ -1,10 +1,13 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Measurement } from '../../core/models/app.models';
 import { ToastService } from '../../core/services/toast.service';
 import { TreinoDataService } from '../../core/services/treino-data.service';
 import { parseNumber, todayISO } from '../../core/utils/format.util';
+import { semanaAtual } from '../../core/utils/workout-progress.util';
+
+type Metrica = 'peso' | 'cintura' | 'peito' | 'braco' | 'coxa';
 
 interface Ponto {
   data: string;
@@ -25,6 +28,8 @@ interface Resumo {
   deltaPeso: number | null;
   deltaCintura: number | null;
   deltaBraco: number | null;
+  deltaPeito: number | null;
+  deltaCoxa: number | null;
 }
 
 @Component({
@@ -39,26 +44,46 @@ export class EvolutionComponent {
   private toast = inject(ToastService);
 
   public novaMedicao = this.medicaoVazia();
+  public readonly periodo = signal<'30' | '90' | 'todos'>('todos');
+  public readonly metrica = signal<Metrica>('peso');
+  public readonly resumoSemanal = computed(() => semanaAtual(this.db.sessions()));
+  public readonly metricas: { id: Metrica; nome: string }[] = [
+    { id: 'peso', nome: 'Peso' }, { id: 'cintura', nome: 'Cintura' }, { id: 'peito', nome: 'Peito' },
+    { id: 'braco', nome: 'Braço' }, { id: 'coxa', nome: 'Coxa' }
+  ];
 
   public listaOrdenada = computed(() => [...this.db.evo()].sort((a, b) => (a.data < b.data ? 1 : -1)));
+  private readonly listaNoPeriodo = computed(() => {
+    const periodo = this.periodo();
+    if (periodo === 'todos') return this.listaOrdenada();
+    const hoje = new Date();
+    const inicio = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - Number(periodo) + 1);
+    return this.listaOrdenada().filter(e => e.data >= todayISO(inicio) && e.data <= todayISO(hoje));
+  });
 
   public resumo = computed<Resumo | null>(() => {
-    const lista = this.listaOrdenada();
+    const lista = this.listaNoPeriodo();
     if (!lista.length) return null;
-    const ultima = lista[0];
-    const primeira = lista[lista.length - 1];
+    const ultima = { ...lista[0] };
+    const diferenca = (campo: Metrica) => {
+      const valores = lista.map(e => e[campo]).filter(valor => parseNumber(valor) !== null);
+      ultima[campo] = valores[0] ?? '';
+      return valores.length >= 2 ? this.delta(valores[valores.length - 1], valores[0]) : null;
+    };
     return {
       ultima,
-      deltaPeso: this.delta(primeira.peso, ultima.peso),
-      deltaCintura: this.delta(primeira.cintura, ultima.cintura),
-      deltaBraco: this.delta(primeira.braco, ultima.braco)
+      deltaPeso: diferenca('peso'),
+      deltaCintura: diferenca('cintura'),
+      deltaBraco: diferenca('braco'),
+      deltaPeito: diferenca('peito'),
+      deltaCoxa: diferenca('coxa')
     };
   });
 
   public chart = computed<GraficoPeso | null>(() => {
-    const pontos: Ponto[] = [...this.listaOrdenada()]
+    const pontos: Ponto[] = [...this.listaNoPeriodo()]
       .reverse()
-      .map(e => ({ data: e.data, valor: parseNumber(e.peso) }))
+      .map(e => ({ data: e.data, valor: parseNumber(e[this.metrica()]) }))
       .filter((p): p is Ponto => p.valor !== null);
     return this.construirGrafico(pontos);
   });
@@ -89,7 +114,7 @@ export class EvolutionComponent {
   variacaoTexto(delta: number | null): string {
     if (delta === null) return '—';
     if (Math.abs(delta) < 0.05) return 'sem variação';
-    return `${delta > 0 ? '+' : ''}${delta.toFixed(1)} desde o início`;
+    return `${delta > 0 ? '+' : ''}${delta.toFixed(1)} no período`;
   }
 
   private delta(a: string, b: string): number | null {

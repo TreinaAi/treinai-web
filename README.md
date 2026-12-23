@@ -7,23 +7,24 @@ Gerado com [Angular CLI](https://github.com/angular/angular-cli) versão 22.3.0.
 ## Funcionalidades
 
 ### 🏋️ Treino
-- Escolha entre os treinos do catálogo (hoje "Treino A" e "Treino B"); um badge indica qual é o **Próximo** sugerido, com base no treino da última sessão.
+- O programa padrão segue A1 → B1 → C1 → A2 → B2 → C2 → A1. A última sessão salva do programa define o próximo treino; dias sem treino e descartes não avançam a ordem. O seletor permite voltar ao A/B original sem apagar o histórico.
 - Card com o **último treino realizado** (nome e data).
-- Ao iniciar uma sessão, cada exercício vem com **autopreenchimento** de kg/reps a partir da última execução do mesmo exercício no histórico.
+- As sugestões de carga e repetições usam a última execução da mesma variante. Trocas valem apenas para as séries restantes; uma série feita na barra continua registrada na barra. A prancha usa segundos.
 - Cada exercício é expansível/colapsável e mostra grupo muscular, séries×repetições, descanso sugerido, RIR, campos de RIR final/descanso usado/observações e uma dica de execução.
-- Ao marcar uma série como concluída, inicia automaticamente um **cronômetro de descanso** (barra fixa no rodapé, com beep sonoro e vibração ao zerar, e botões +15s/−30s/pular).
+- Ao marcar uma série como concluída, inicia automaticamente um **cronômetro de descanso**, com pausa, reinício, ajustes e encerramento antecipado. O cronômetro não bloqueia o treino.
 - Toasts de confirmação para ações como iniciar/finalizar treino.
-- Validação ao finalizar: exige pelo menos uma série preenchida.
+- Sugestões não confirmadas não viram séries realizadas. A progressão dupla é orientativa e nunca altera a carga.
 
 ### 📋 Histórico
 - Lista de sessões registradas, mais recente primeiro, expansível para ver detalhes de cada exercício (séries, RIR, descanso, observações).
 - Cálculo automático do **volume total** (kg × reps) de cada sessão.
+- Filtros por treino, grupo muscular e exercício executado. O histórico de carga não mistura variantes.
 - Exclusão de sessões e exportação de todo o histórico (+ medições) em **CSV**.
 
 ### 📈 Evolução
 - Formulário para registrar peso, cintura, peito, braço, coxa, sono e observações.
 - Card de **resumo** com a variação de peso/cintura/braço desde a primeira medição (setas para cima/baixo conforme o sentido desejado — cintura menor é "bom", peso/braço maiores são "bom").
-- Gráfico de linha (SVG) da evolução do peso ao longo do tempo.
+- Gráfico de peso e medidas com filtro de período e resumo de frequência semanal.
 - Histórico de medições com exclusão individual.
 
 ### 📖 Guia
@@ -37,7 +38,9 @@ src/app/
 ├── core/
 │   ├── models/app.models.ts        # Tipos compartilhados (WorkoutTemplate, Session, Measurement...)
 │   ├── data/
-│   │   └── workout-templates.mock.ts   # Dados mockados do catálogo de treinos
+│   │   ├── abc-program.ts              # Catálogo ABC e variantes
+│   │   ├── workout-templates.mock.ts   # Catálogo A/B original
+│   │   └── local-workout-state.ts      # Leitura compatível com o formato anterior
 │   ├── services/
 │   │   ├── treino-data.service.ts      # Sessões, rascunho em andamento e medições do usuário (localStorage)
 │   │   ├── workout-catalog.service.ts  # Catálogo de treinos (templates) + estados de loading/erro
@@ -64,11 +67,11 @@ src/app/
 - **`WorkoutCatalogService`** é responsável por *quais treinos existem* (o catálogo). Ele não sabe nada sobre sessões do usuário — só expõe `templates`, `loading` e `error` como signals somente-leitura, carregados via `WorkoutTemplatesSource.fetchTemplates()`.
 - **`TreinoDataService`** é responsável pelo *progresso do usuário*: sessões concluídas, medições de evolução e o rascunho (`draft`) da sessão em andamento. Ele injeta `WorkoutCatalogService` para resolver nomes/exercícios do treino ativo, mas não conhece a origem dos dados do catálogo.
 - Ambos os serviços usam **Angular signals** (`signal`, `computed`, `effect`) como única fonte de verdade; os componentes (standalone, com `inject()`) apenas leem e chamam métodos — não há `NgModule` nem RxJS para estado, só para o roteador (`toSignal` no layout).
-- O estado de `TreinoDataService` (sessões, medições, rascunho) é persistido em `localStorage` a cada mudança via um `effect()`.
+- Sessões, medições, rascunho e programa ativo são persistidos na chave original `treinai_app_v1`, com versão 2 no conteúdo. Os registros antigos continuam legíveis; dados que não podem ser lidos não são sobrescritos.
 
 ### Catálogo de treinos pronto para uma API futura
 
-Hoje o catálogo de treinos (A/B) é mockado localmente, mas a aplicação já está preparada para o dia em que os treinos passarem a vir de uma API vinculada ao usuário autenticado, usando um padrão de porta/adaptador:
+Os catálogos ABC e A/B são locais. A aplicação não integra a API TreinAi nesta versão. A leitura do catálogo usa um padrão de porta/adaptador:
 
 ```
 WorkoutCatalogService
@@ -87,7 +90,7 @@ Para integrar uma API real, basta:
    { provide: WorkoutTemplatesSource, useClass: HttpWorkoutTemplatesSource }
    ```
 
-Nenhum componente ou outro serviço precisa ser alterado. Por esse motivo, os ids dos treinos no mock são **UUIDs** (não `'A'`/`'B'`) e o tipo `WorkoutTemplate.id`/`treino` é `string` — nada no app assume um formato específico de id, e o número de treinos disponíveis não é fixo em 2 (a tela de Treino itera sobre `templates()` dinamicamente).
+Os IDs do A/B original são preservados. No ABC, o exercício tem um ID estável, independente da sua posição no treino. Sessões novas guardam nomes e prescrição usada; mudar o catálogo não renomeia o histórico.
 
 ### Decisões técnicas
 
@@ -95,7 +98,8 @@ Nenhum componente ou outro serviço precisa ser alterado. Por esse motivo, os id
 - **Signals** para todo o estado da aplicação (`signal`/`computed`/`effect`), em vez de `BehaviorSubject`/RxJS.
 - **`@Service()`** é usado como decorator de injeção de dependência (equivalente a `@Injectable({ providedIn: 'root' })` nesta versão do Angular).
 - **Lazy loading** por rota via `loadComponent` em `app.routes.ts`.
-- Persistência simples em **`localStorage`** para dados do usuário (sessões/medições); o catálogo de treinos é a única parte pensada para vir de uma API.
+- Persistência em **`localStorage`** para os dados do usuário; não há sincronização entre dispositivos.
+- A build de produção usa o service worker do Angular para pré-carregar as abas. Após a primeira visita online e a instalação do cache, o app pode ser reaberto offline na mesma origem e navegador. `ng serve` não ativa esse cache por padrão.
 
 ## Como rodar localmente
 
@@ -125,4 +129,11 @@ Gera os artefatos otimizados em `dist/treinai-web`.
 npm test
 ```
 Executa os testes com [Vitest](https://vitest.dev/).
+
+### Validação manual do ABC
+
+1. Na aba Treino, inicie A1, conclua uma série, troque para a alternativa e conclua outra. Finalize: B1 deve aparecer como próximo.
+2. No Histórico, abra a sessão e confirme que os dois exercícios realizados aparecem separados. Descarte uma sessão de B1 e confirme que B1 continua sugerido.
+3. Selecione A/B original e depois ABC novamente. Confirme que o histórico continua disponível.
+4. Sirva a build de produção por HTTPS ou `localhost`, abra o app online e aguarde o service worker instalar. Em modo offline, recarregue e navegue nas quatro abas; salve uma sessão e recarregue novamente.
 

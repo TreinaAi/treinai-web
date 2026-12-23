@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { ToastService } from '../../core/services/toast.service';
 import { TreinoDataService } from '../../core/services/treino-data.service';
 
@@ -9,33 +9,27 @@ import { TreinoDataService } from '../../core/services/treino-data.service';
   styleUrl: './guide.css'
 })
 export class GuideComponent {
-  private db = inject(TreinoDataService);
+  public db = inject(TreinoDataService);
   private toast = inject(ToastService);
 
-  public guia: [string, string][] = [
-    ['Como usar', 'Siga os treinos A e B alternando a sequência. Registre cada sessão na aba Treino. Atualize peso e medidas na aba Evolução.'],
-    ['Frequência', '3 sessões por semana, por exemplo: segunda (A), quarta (B), sexta (A). Na semana seguinte: B, A, B.'],
-    ['Prioridade', 'Peito aparece sempre no começo. Antebraço entra no final, com trabalho de flexores e extensores.'],
-    ['Descanso', 'Compostos: 2–3 min. Isoladores: 60–90 s. Abdômen e panturrilha: 60–90 s. Use o descanso completo para manter a qualidade das séries.'],
-    ['Aquecimento', '5–8 min leve + 2–4 séries progressivas de aquecimento no primeiro exercício de peito. As séries de aquecimento não contam como séries efetivas.'],
-    ['Intensidade', 'Comece com 2–3 repetições em reserva (RIR 2–3), sem chegar à falha. Nas primeiras 2 semanas, reduza para 2 séries por exercício se estiver muito destreinado.'],
-    ['Progressão', 'Quando atingir o topo da faixa de repetições em todas as séries com técnica e RIR adequado, aumente a carga pelo menor incremento disponível e volte ao início da faixa.'],
-    ['Exemplo 1', 'Supino 3×8–12: fez 12, 12 e 12 com boa técnica? Na próxima sessão, aumente um pouco a carga.'],
-    ['Exemplo 2', 'Rosca inversa 2×12–15: fez 15 e 13? Mantenha a carga e tente somar repetições na próxima vez.'],
-    ['Segurança', 'Interrompa se houver dor aguda, tontura ou perda de controle do movimento. Ajuste exercícios a lesões/restrições com profissional habilitado.'],
-    ['Nota importante', 'Este é um modelo inicial, não uma prescrição clínica. O volume e a frequência devem ser ajustados conforme recuperação, experiência atual e disponibilidade.']
-  ];
+  public readonly guia = computed<[string, string][]>(() => [
+    ['Frequência', this.db.programa() === 'abc'
+      ? 'O ABC propõe até 6 sessões por semana e um dia de descanso. A sequência é A1 → B1 → C1 → A2 → B2 → C2, sem dias fixos. Se descansar, retome de onde parou. Reduza a frequência se não estiver se recuperando.'
+      : 'No A/B original, use 3 sessões semanais como referência, alternando A e B sem dias fixos.'],
+    ['Aquecimento', 'Faça 3–5 minutos de atividade leve e mobilidade dinâmica. Antes dos exercícios principais, faça séries progressivas sem fadigar. Não conte aquecimento como série efetiva.'],
+    ['Intensidade', 'RIR significa repetições em reserva com boa técnica: RIR 0 = nenhuma, 1 = mais uma, 2 = mais duas, 3 = mais três. Use o alvo do exercício; reserve margem sobretudo nos compostos e não busque a falha em toda série de isoladores.'],
+    ['Progressão dupla', 'Mantenha a carga enquanto sobe as repetições. Ao atingir o topo da faixa em todas as séries com técnica e RIR adequados, considere o menor aumento disponível. Exemplo: no supino 3×6–10, 10/9/9 pede manter; com 10/10/10 e RIR 2, você pode subir a carga e voltar à parte baixa da faixa.'],
+    ['Descanso', 'Siga o intervalo do card: em geral 90 s a 3 min em compostos e 45–90 s em isoladores. Dê tempo para recuperar a técnica e as repetições.'],
+    ['Execução', 'O ritmo 3-0-1 significa 3 segundos na fase excêntrica, nenhuma pausa e 1 segundo na concêntrica. Use amplitude controlada; não sacrifique a técnica para subir a carga.'],
+    ['Recuperação e segurança', 'Interrompa se houver dor aguda, tontura ou perda de controle. Reduza volume ou frequência diante de fadiga persistente e procure orientação profissional para exercícios cuja técnica você não domina.']
+  ]);
 
-  public parametros: [string, string, string][] = [
-    ['Aquecimento geral', '5–8 minutos', 'Bicicleta, esteira ou elíptico em intensidade leve.'],
-    ['Aquecimento específico', '2–4 séries progressivas', 'Antes do primeiro exercício de peito; aumentar a carga sem fadigar.'],
-    ['Exercícios compostos', '2–3 minutos', 'Supinos, leg press, agachamento, puxada e remada.'],
-    ['Exercícios isoladores', '60–90 segundos', 'Crucifixo, extensora, elevação lateral, braços e antebraço.'],
-    ['Abdômen / panturrilha', '60–90 segundos', 'Descanse mais se a execução ou as repetições caírem muito.'],
-    ['RIR', '2–3', 'Terminar a série sentindo que ainda faria 2–3 repetições corretas.'],
-    ['Progressão de carga', 'Dupla progressão', 'Primeiro aumente repetições dentro da faixa; depois suba o menor incremento de carga.'],
-    ['Primeiras 2 semanas', 'Reduzir volume se necessário', 'Se houver muita dor muscular/fadiga, faça 2 séries por exercício e mantenha RIR 3–4.'],
-    ['Sinais para ajustar', 'Dor persistente, queda de desempenho, fadiga acumulada', 'Reduza volume/carga e procure avaliação se houver dor ou limitação.']
+  public readonly parametros: [string, string, string][] = [
+    ['Aquecimento geral', '3–5 minutos', 'Atividade leve e mobilidade dinâmica.'],
+    ['Aquecimento específico', 'Séries progressivas', 'Antes dos exercícios principais, sem contar como séries efetivas.'],
+    ['Exercícios compostos', '90–180 segundos', 'Consulte a faixa no card e recupere a técnica antes da próxima série.'],
+    ['Exercícios isoladores', '45–90 segundos', 'O intervalo varia conforme o exercício.'],
+    ['Progressão de carga', 'Repetições, depois carga', 'Só progrida se todas as séries alcançarem o topo com técnica e RIR adequados.']
   ];
 
   exportar() {

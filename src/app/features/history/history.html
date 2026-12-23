@@ -12,12 +12,46 @@
     <button class="btn tiny ghost" (click)="exportar()">Exportar CSV</button>
   </div>
 
+  <div class="card">
+    <div class="grid2">
+      <label class="field">Treino
+        <select class="inp" [ngModel]="filtroTreino()" (ngModelChange)="filtroTreino.set($event)">
+          <option value="">Todos os treinos</option>
+          @for (treino of treinos(); track treino[0]) { <option [value]="treino[0]">{{ treino[1] }}</option> }
+        </select>
+      </label>
+      <label class="field">Grupo muscular
+        <select class="inp" [ngModel]="filtroGrupo()" (ngModelChange)="filtroGrupo.set($event)">
+          <option value="">Todos os grupos</option>
+          @for (grupo of grupos(); track grupo) { <option [value]="grupo">{{ grupo }}</option> }
+        </select>
+      </label>
+    </div>
+    <label class="field">Evolução por exercício executado
+      <select class="inp" [ngModel]="filtroExercicio()" (ngModelChange)="filtroExercicio.set($event)">
+        <option value="">Todos os exercícios</option>
+        @for (exercicio of exercicios(); track exercicio[0]) { <option [value]="exercicio[0]">{{ exercicio[1] }}</option> }
+      </select>
+    </label>
+    @if (filtroExercicio()) {
+      <div class="section-title">Melhor série por sessão</div>
+      @for (item of desempenho(); track $index) {
+        @if (item.serie; as serie) {
+          <div class="small">{{ item.data | date:'dd/MM/yyyy' }} · {{ serie.kg === null ? '' : serie.kg + ' kg × ' }}{{ serie.quantidade }}
+            {{ item.entrada.prescricao?.unidade === 's' ? 's' : 'reps' }} · RIR {{ serie.rir ?? '—' }}</div>
+        }
+      } @empty {
+        <p class="small muted">Sem séries comparáveis para os filtros selecionados.</p>
+      }
+    }
+  </div>
+
   @for (sessao of sessoesOrdenadas(); track sessao.id) {
     <div class="hist-item">
       <div class="hist-head" (click)="toggle(sessao.id)">
         <div style="flex:1;min-width:0">
           <div class="hist-date">{{ sessao.data | date:'dd/MM/yyyy' }}</div>
-          <div class="hist-sub">{{ db.templateNome(sessao.treino) }} · Semana {{ sessao.semana }} · {{ sessao.entradas.length }} exercícios · {{ contarSeries(sessao) }} séries</div>
+          <div class="hist-sub">{{ db.templateNome(sessao.treino, sessao.treinoNome) }} · Semana {{ sessao.semana ?? '—' }} · {{ sessao.entradas.length }} registros de exercícios · {{ contarSeries(sessao) }} séries</div>
         </div>
       </div>
 
@@ -26,12 +60,15 @@
           @if (calcularVolume(sessao) > 0) {
             <div class="small muted" style="margin-bottom:10px">Volume total: <strong style="color:var(--acc)">{{ calcularVolume(sessao) }} kg</strong></div>
           }
-          @for (entrada of sessao.entradas; track $index) {
+          @for (entrada of entradasVisiveis(sessao); track $index) {
             <div class="hist-ex">
               <div class="hist-ex-name">{{ entrada.exercicio }}</div>
+              @if (entrada.substituido) {
+                <div class="hist-note">Alternativa · Planejado: {{ entrada.planejado?.nome }}{{ entrada.motivo ? ' · ' + entrada.motivo : '' }}</div>
+              }
               <div class="hist-sets">
                 @for (set of entrada.sets; track $index; let last = $last) {
-                  {{ set.kg || '–' }}kg × {{ set.reps || '–' }}{{ last ? '' : '  ·  ' }}
+                  {{ entrada.prescricao?.unidade === 's' ? set.reps + ' s' : (set.kg || '–') + ' kg × ' + (set.reps || '–') }}{{ last ? '' : '  ·  ' }}
                 }
               </div>
               @if (entrada.rir || entrada.descansoUsado) {
@@ -46,5 +83,7 @@
         </div>
       }
     </div>
+  } @empty {
+    <p class="empty">Nenhuma sessão para os filtros selecionados.</p>
   }
 }

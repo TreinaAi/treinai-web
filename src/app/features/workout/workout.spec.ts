@@ -1,16 +1,18 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Workout } from './workout';
+import { WorkoutComponent } from './workout';
+import { appConfig } from '../../app.config';
 
 describe('Workout', () => {
-  let component: Workout;
-  let fixture: ComponentFixture<Workout>;
+  let component: WorkoutComponent;
+  let fixture: ComponentFixture<WorkoutComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [Workout],
+      imports: [WorkoutComponent],
+      providers: appConfig.providers,
     }).compileComponents();
 
-    fixture = TestBed.createComponent(Workout);
+    fixture = TestBed.createComponent(WorkoutComponent);
     component = fixture.componentInstance;
     await fixture.whenStable();
   });
