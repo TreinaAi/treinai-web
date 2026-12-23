@@ -1,16 +1,18 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Evolution } from './evolution';
+import { EvolutionComponent } from './evolution';
+import { appConfig } from '../../app.config';
 
 describe('Evolution', () => {
-  let component: Evolution;
-  let fixture: ComponentFixture<Evolution>;
+  let component: EvolutionComponent;
+  let fixture: ComponentFixture<EvolutionComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [Evolution],
+      imports: [EvolutionComponent],
+      providers: appConfig.providers,
     }).compileComponents();
 
-    fixture = TestBed.createComponent(Evolution);
+    fixture = TestBed.createComponent(EvolutionComponent);
     component = fixture.componentInstance;
     await fixture.whenStable();
   });

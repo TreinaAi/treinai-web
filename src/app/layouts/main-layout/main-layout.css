@@ -13,6 +13,8 @@
 .topbar p{font-size:11.5px;color:var(--mut)}
 
 main{padding:14px 14px 96px;max-width:640px;margin:0 auto; display: block;}
+main.timer-active{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+@media(max-width:480px){main.timer-active{padding-bottom:calc(194px + env(safe-area-inset-bottom))}}
 
 .tabbar{
   position:fixed;bottom:0;left:0;right:0;z-index:50;display:flex;

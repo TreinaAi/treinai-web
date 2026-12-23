@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { TreinoDataService } from '../../core/services/treino-data.service';
+import { RestTimerService } from '../../core/services/rest-timer.service';
 import { RestTimerBarComponent } from '../../shared/rest-timer-bar/rest-timer-bar';
 import { ToastComponent } from '../../shared/toast/toast';
 
@@ -16,6 +17,7 @@ import { ToastComponent } from '../../shared/toast/toast';
 export class MainLayoutComponent {
   private router = inject(Router);
   public db = inject(TreinoDataService);
+  public timer = inject(RestTimerService);
 
   private urlAtual = toSignal(
     this.router.events.pipe(
@@ -30,7 +32,7 @@ export class MainLayoutComponent {
     const url = this.urlAtual();
     if (url.startsWith('/workout')) {
       const draft = this.db.draft();
-      return draft ? `Sessão em andamento · ${this.db.templateNome(draft.treino)}` : 'Escolha o treino do dia';
+      return draft ? `Sessão em andamento · ${this.db.templateNome(draft.treino, draft.template?.nome)}` : 'Escolha o treino do dia';
     }
     if (url.startsWith('/history')) {
       return `${this.db.sessions().length} sessão(ões) registrada(s)`;

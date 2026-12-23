@@ -15,15 +15,15 @@
 .pill-mut{background:rgba(139,155,171,.13);color:var(--mut)}
 
 .ex{padding:0;overflow:hidden}
-.ex-head{display:flex;align-items:center;gap:11px;padding:13px 14px;cursor:pointer}
+.ex-head{display:flex;align-items:center;gap:11px;padding:13px 14px;cursor:pointer;width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit}
 .ex-num{
   width:27px;height:27px;flex:none;border-radius:9px;background:var(--surf2);
   border:1px solid var(--line);display:grid;place-items:center;
   font-size:12.5px;font-weight:700;color:var(--mut);
 }
 .ex-titles{flex:1;min-width:0}
-.ex-name{font-size:14.5px;font-weight:620;line-height:1.25}
-.ex-meta{font-size:11.5px;color:var(--mut);margin-top:2px}
+.ex-name{display:block;font-size:14.5px;font-weight:620;line-height:1.25}
+.ex-meta{display:block;font-size:11.5px;color:var(--mut);margin-top:2px}
 .ex-progress{
   font-size:11.5px;font-weight:700;color:var(--mut);
   background:var(--surf2);border-radius:8px;padding:4px 8px;flex:none;
@@ -36,11 +36,15 @@
 .set-row .x{color:var(--mut);font-size:13px}
 
 .check{
-  width:42px;height:42px;flex:none;border-radius:12px;border:1px solid var(--line);
+  width:44px;height:44px;flex:none;border-radius:12px;border:1px solid var(--line);
   background:var(--surf2);color:#54637a;font-size:16px;cursor:pointer;
   transition:all .15s;display:grid;place-items:center;
 }
 .check.done{background:var(--acc);border-color:var(--acc);color:#04231a}
+.set-row.current .set-n{color:var(--acc);font-weight:800}
+.set-row.current .inp{border-color:var(--acc)}
+.series-info{margin:8px 0}
+.technique{display:flex;align-items:center;gap:6px;min-height:44px}
 
 .ex-foot{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px;margin:10px 0 8px}
 .ex-foot .inp{padding:9px 10px;font-size:13px}
