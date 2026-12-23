@@ -80,6 +80,45 @@ describe('SyncService', () => {
     expect(db.finishSession()).toBe(true);
   }
 
+  it('cria conta com convite, entra e sincroniza; mostra o motivo quando o convite é recusado', async () => {
+    const { sync } = await abrir();
+
+    const recusado = sync.cadastrar('XXXX-XXXX', 'nova@exemplo.test', 'senha-bem-longa');
+    (await requisicao('POST', `${API}/auth/register`)).flush(
+      { status: 400, code: 'invalid_invite', message: 'x' }, { status: 400, statusText: 'Bad Request' });
+    expect(await recusado).toBe(false);
+    expect(sync.mensagem()).toContain('Convite inválido');
+    expect(sync.usuario()).toBeNull();
+
+    const criado = sync.cadastrar('ABCD-EFGH', 'nova@exemplo.test', 'senha-bem-longa');
+    const req = await requisicao('POST', `${API}/auth/register`);
+    expect(req.request.body).toEqual({ inviteCode: 'ABCD-EFGH', email: 'nova@exemplo.test', password: 'senha-bem-longa' });
+    req.flush({ accessToken: 'token-novo', tokenType: 'Bearer', expiresAt: new Date(Date.now() + 3600_000).toISOString() });
+    (await requisicao('GET', `${API}/auth/me`)).flush({ id: CONTA, email: 'nova@exemplo.test', admin: false });
+    expect(await criado).toBe(true);
+    expect(sync.usuario()?.email).toBe('nova@exemplo.test');
+    await baixar();
+    expect(await sync.gerarConvite()).toBeNull();
+    http.expectNone(`${API}/invites`);
+  });
+
+  it('gera convite somente para a conta admin', async () => {
+    const { sync } = await abrir();
+    const login = sync.entrar('eu@exemplo.test', 'senha-secreta');
+    (await requisicao('POST', `${API}/auth/login`)).flush({
+      accessToken: 'token-1', tokenType: 'Bearer', expiresAt: new Date(Date.now() + 3600_000).toISOString()
+    });
+    (await requisicao('GET', `${API}/auth/me`)).flush({ id: CONTA, email: 'eu@exemplo.test', admin: true });
+    expect(await login).toBe(true);
+    await baixar();
+
+    const convite = sync.gerarConvite();
+    const req = await requisicao('POST', `${API}/invites`);
+    expect(req.request.headers.get('Authorization')).toBe('Bearer token-1');
+    req.flush({ code: 'ABCD-EFGH-JKMN-PQRS-TVWX', expiresAt: '2030-01-01T00:00:00Z' });
+    expect((await convite)?.code).toBe('ABCD-EFGH-JKMN-PQRS-TVWX');
+  });
+
   it('envia registros antigos e novos, baixa os de outros aparelhos e não reenvia o que já foi confirmado', async () => {
     const legado: Session = { id: 1, data: '2025-01-01', treino: ab.id, semana: 1, entradas: [] };
     const medicao: Measurement = {

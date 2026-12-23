@@ -1,9 +1,10 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ToastService } from '../../core/services/toast.service';
 import { TreinoDataService } from '../../core/services/treino-data.service';
 import { SyncService } from '../../core/sync/sync.service';
+import { ApiInvite } from '../../core/sync/api.models';
 
 @Component({
   selector: 'app-guide',
@@ -20,6 +21,12 @@ export class GuideComponent {
   public email = '';
   public senha = '';
   public entrando = false;
+  public readonly modo = signal<'entrar' | 'cadastrar'>('entrar');
+  public convite = '';
+  public confirmacao = '';
+  public readonly erroForm = signal<string | null>(null);
+  public readonly conviteGerado = signal<ApiInvite | null>(null);
+  public readonly gerandoConvite = signal(false);
 
   public readonly guia = computed<[string, string][]>(() => [
     ['Frequência', this.db.programa() === 'abc'
@@ -52,6 +59,46 @@ export class GuideComponent {
     this.senha = '';
     this.entrando = false;
     if (ok) this.toast.show('Conectado ☁️');
+  }
+
+  alternarModo(modo: 'entrar' | 'cadastrar') {
+    this.modo.set(modo);
+    this.senha = '';
+    this.confirmacao = '';
+    this.erroForm.set(null);
+    this.sync.mensagem.set(null);
+  }
+
+  async cadastrar() {
+    if (this.entrando) return;
+    const bytes = new TextEncoder().encode(this.senha).length;
+    if (bytes < 12 || bytes > 72) return this.erroForm.set('A senha precisa ter entre 12 e 72 caracteres.');
+    if (this.senha !== this.confirmacao) return this.erroForm.set('As senhas não conferem.');
+    this.erroForm.set(null);
+    this.entrando = true;
+    const ok = await this.sync.cadastrar(this.convite.trim(), this.email.trim(), this.senha);
+    this.entrando = false;
+    if (ok) {
+      this.senha = this.confirmacao = this.convite = '';
+      this.modo.set('entrar');
+      this.toast.show('Conta criada ☁️');
+    }
+  }
+
+  async gerarConvite() {
+    if (this.gerandoConvite()) return;
+    this.gerandoConvite.set(true);
+    this.conviteGerado.set(await this.sync.gerarConvite());
+    this.gerandoConvite.set(false);
+  }
+
+  async copiarConvite(codigo: string) {
+    try {
+      await navigator.clipboard.writeText(codigo);
+      this.toast.show('Código copiado');
+    } catch {
+      this.toast.show('Não foi possível copiar; selecione o código manualmente.');
+    }
   }
 
   descricaoProblema(tipo: string, clientId: string): string {
