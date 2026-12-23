@@ -26,7 +26,10 @@
             ],
             "styles": [
               "src/styles.css"
-            ]
+            ],
+            "define": {
+              "TREINAI_API_URL": "\"\""
+            }
           },
           "configurations": {
             "production": {
@@ -48,7 +51,10 @@
             "development": {
               "optimization": false,
               "extractLicenses": false,
-              "sourceMap": true
+              "sourceMap": true,
+              "define": {
+                "TREINAI_API_URL": "\"http://localhost:8080\""
+              }
             }
           },
           "defaultConfiguration": "production"

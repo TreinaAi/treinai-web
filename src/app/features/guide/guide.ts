@@ -1,16 +1,25 @@
 import { Component, computed, inject } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { ToastService } from '../../core/services/toast.service';
 import { TreinoDataService } from '../../core/services/treino-data.service';
+import { SyncService } from '../../core/sync/sync.service';
 
 @Component({
   selector: 'app-guide',
   standalone: true,
+  imports: [FormsModule, DatePipe],
   templateUrl: './guide.html',
   styleUrl: './guide.css'
 })
 export class GuideComponent {
   public db = inject(TreinoDataService);
   private toast = inject(ToastService);
+  public sync = inject(SyncService);
+
+  public email = '';
+  public senha = '';
+  public entrando = false;
 
   public readonly guia = computed<[string, string][]>(() => [
     ['Frequência', this.db.programa() === 'abc'
@@ -36,8 +45,29 @@ export class GuideComponent {
     this.db.exportCSV();
   }
 
+  async entrar() {
+    if (this.entrando) return;
+    this.entrando = true;
+    const ok = await this.sync.entrar(this.email.trim(), this.senha);
+    this.senha = '';
+    this.entrando = false;
+    if (ok) this.toast.show('Conectado ☁️');
+  }
+
+  descricaoProblema(tipo: string, clientId: string): string {
+    if (tipo === 'session') {
+      const s = this.db.sessions().find(r => r.clientId === clientId);
+      return s ? `Sessão de ${s.data.split('-').reverse().join('/')} · ${this.db.templateNome(s.treino, s.treinoNome)}` : 'Sessão';
+    }
+    const m = this.db.evo().find(r => r.clientId === clientId);
+    return m ? `Medição de ${m.data.split('-').reverse().join('/')}` : 'Medição';
+  }
+
   apagarTudo() {
-    if (confirm('Apagar TODOS os dados (treinos, histórico e medições)? Essa ação não pode ser desfeita.')) {
+    const aviso = this.sync.habilitado
+      ? 'Apagar TODOS os dados deste aparelho (treinos, histórico e medições)? Registros já enviados continuam na conta e voltam a ser baixados ao sincronizar.'
+      : 'Apagar TODOS os dados (treinos, histórico e medições)? Essa ação não pode ser desfeita.';
+    if (confirm(aviso)) {
       this.db.resetAll();
       this.toast.show('Dados apagados');
     }

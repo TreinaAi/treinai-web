@@ -1,4 +1,4 @@
-import { DraftSession, Measurement, ProgramId, Session } from '../models/app.models';
+import { DraftSession, Measurement, ProgramId, Session, SyncState } from '../models/app.models';
 
 export const STORAGE_KEY = 'treinai_app_v1';
 
@@ -8,6 +8,11 @@ export interface LocalWorkoutState {
   evo: Measurement[];
   draft: DraftSession | null;
   programa: ProgramId;
+  sync: SyncState;
+}
+
+export function syncVazio(): SyncState {
+  return { contaId: null, enviados: [], envios: [], exclusoes: [], problemas: [] };
 }
 
 type RecordData = Record<string, unknown>;
@@ -29,7 +34,21 @@ function records(value: unknown, validate: (entry: RecordData) => boolean) {
 }
 
 function data(value: RecordData) {
-  return typeof value['id'] === 'number' && typeof value['data'] === 'string';
+  return typeof value['id'] === 'number' && typeof value['data'] === 'string' &&
+    optional(value, 'clientId', v => typeof v === 'string');
+}
+
+function tipo(value: unknown) {
+  return value === 'session' || value === 'measurement';
+}
+
+function sync(value: unknown) {
+  return obj(value) && (value['contaId'] === null || typeof value['contaId'] === 'string') &&
+    Array.isArray(value['enviados']) && value['enviados'].every(id => typeof id === 'string') &&
+    records(value['envios'], e => tipo(e['tipo']) && typeof e['clientId'] === 'string' && obj(e['payload'])) &&
+    records(value['exclusoes'], e => tipo(e['tipo']) && typeof e['clientId'] === 'string') &&
+    records(value['problemas'], p => tipo(p['tipo']) && strings(p, ['clientId', 'mensagem']) &&
+      (p['codigo'] === 'conflito' || p['codigo'] === 'rejeitado'));
 }
 
 function sessao(value: RecordData) {
@@ -81,7 +100,9 @@ export function lerEstadoLocal(raw: string): LocalWorkoutState {
   const state: unknown = JSON.parse(raw);
   if (!obj(state) || (state['version'] !== undefined && state['version'] !== 2) ||
       (state['version'] === 2 && state['programa'] !== 'ab' && state['programa'] !== 'abc') ||
+      !optional(state, 'sync', sync) ||
       !records(state['sessions'], s => sessao(s) && optional(s, 'treinoNome', v => typeof v === 'string') &&
+        optional(s, 'observacoes', v => typeof v === 'string') &&
         records(s['entradas'], en => strings(en, ['exercicio', 'grupoMuscular']) && notas(en) &&
         optional(en, 'exercicioId', v => typeof v === 'string') && optional(en, 'planejado', variante) &&
         optional(en, 'substituido', v => typeof v === 'boolean') && optional(en, 'prescricao', v => prescricao(v, true)) &&
@@ -90,5 +111,7 @@ export function lerEstadoLocal(raw: string): LocalWorkoutState {
       !rascunho(state['draft'])) throw new Error('Formato de dados locais não reconhecido.');
 
   // The guards validate the persisted v1 shapes; v2 keeps these fields and adds optional snapshots.
-  return { ...state, version: 2, programa: state['programa'] === 'ab' ? 'ab' : 'abc' } as LocalWorkoutState;
+  return {
+    ...state, version: 2, programa: state['programa'] === 'ab' ? 'ab' : 'abc', sync: state['sync'] ?? syncVazio()
+  } as LocalWorkoutState;
 }

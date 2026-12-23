@@ -1,6 +1,6 @@
 # TreinAi
 
-Aplicativo web de acompanhamento de treino de hipertrofia (migração em Angular de um app original em HTML/CSS/JS puro). Permite registrar sessões de treino com séries, cronômetro de descanso, acompanhar o histórico, medir a evolução corporal e consultar um guia de uso — tudo salvo localmente no dispositivo (`localStorage`).
+Aplicativo web de acompanhamento de treino de hipertrofia (migração em Angular de um app original em HTML/CSS/JS puro). Permite registrar sessões de treino com séries, cronômetro de descanso, acompanhar o histórico, medir a evolução corporal e consultar um guia de uso. Tudo é salvo primeiro no dispositivo (`localStorage`); quando a [TreinAi API](https://github.com/TreinaAi/treinaai-api) está configurada, o histórico também é sincronizado com a conta.
 
 Gerado com [Angular CLI](https://github.com/angular/angular-cli) versão 22.3.0.
 
@@ -29,6 +29,7 @@ Gerado com [Angular CLI](https://github.com/angular/angular-cli) versão 22.3.0.
 
 ### 📖 Guia
 - Conteúdo explicativo completo (como usar, frequência, prioridade, descanso, aquecimento, intensidade, progressão, exemplos, segurança) e tabela de parâmetros de referência.
+- Seção "Conta e sincronização" (somente com a API configurada): login, status, sincronização manual e registros recusados pela API.
 - Seção "Seus dados": exportar CSV ou apagar todos os dados salvos no dispositivo.
 
 ## Arquitetura
@@ -48,6 +49,11 @@ src/app/
 │   │   ├── mock-workout-templates.source.ts   # Implementação mock da porta acima
 │   │   ├── toast.service.ts            # Notificações temporárias no rodapé
 │   │   └── rest-timer.service.ts       # Cronômetro de descanso (beep + vibração)
+│   ├── sync/
+│   │   ├── api-config.ts               # URL da API definida no build (vazia = sincronização desligada)
+│   │   ├── api.models.ts               # Contrato /api/v1
+│   │   ├── api-mapping.ts              # Conversão local ↔ API e UUIDs
+│   │   └── sync.service.ts             # Login, fila de envio, exclusões e download
 │   └── utils/format.util.ts        # parseNumber, todayISO, formatTime
 ├── features/
 │   ├── workout/      # Tela de Treino (escolha de treino + sessão em andamento)
@@ -71,7 +77,7 @@ src/app/
 
 ### Catálogo de treinos pronto para uma API futura
 
-Os catálogos ABC e A/B são locais. A aplicação não integra a API TreinAi nesta versão. A leitura do catálogo usa um padrão de porta/adaptador:
+Os catálogos ABC e A/B são locais; a API sincroniza apenas sessões e medições. A leitura do catálogo usa um padrão de porta/adaptador:
 
 ```
 WorkoutCatalogService
@@ -98,8 +104,41 @@ Os IDs do A/B original são preservados. No ABC, o exercício tem um ID estável
 - **Signals** para todo o estado da aplicação (`signal`/`computed`/`effect`), em vez de `BehaviorSubject`/RxJS.
 - **`@Service()`** é usado como decorator de injeção de dependência (equivalente a `@Injectable({ providedIn: 'root' })` nesta versão do Angular).
 - **Lazy loading** por rota via `loadComponent` em `app.routes.ts`.
-- Persistência em **`localStorage`** para os dados do usuário; não há sincronização entre dispositivos.
+- Persistência em **`localStorage`** para os dados do usuário, com sincronização opcional pela API (ver abaixo).
 - A build de produção usa o service worker do Angular para pré-carregar as abas. Após a primeira visita online e a instalação do cache, o app pode ser reaberto offline na mesma origem e navegador. `ng serve` não ativa esse cache por padrão.
+
+## Sincronização com a TreinAi API
+
+A sincronização fica **desligada** enquanto a URL da API não é definida no build. Sem ela, o app funciona exatamente como antes.
+
+### Como funciona
+
+- O aparelho continua sendo a fonte dos registros: treinos e medições são salvos localmente e enviados quando há login e conexão. É possível treinar offline.
+- Ao entrar (aba Guia → Conta e sincronização), o app envia os registros deste aparelho e baixa os da conta que ainda não estão aqui. Depois, novos registros são enviados automaticamente; falhas de rede são tentadas de novo a cada minuto enquanto houver login.
+- Registros novos recebem um UUID aleatório. Registros antigos recebem um UUID v5 derivado da conta e do id local, como descrito no README da API.
+- O conteúdo de cada registro é congelado na primeira tentativa de envio; reenvios usam exatamente o mesmo corpo, então a API responde `200` em vez de `409`.
+- Valores que a API não aceita como número (ex.: carga "barra", RIR "2-3", descanso sem unidade) não são descartados: o campo vai como `null` e o texto original vai nas observações do exercício ou da medição.
+- `409` (conflito) e `400` (recusado) ficam listados na seção da conta, e o registro continua só no aparelho. Excluir no aparelho um registro já enviado também exclui na API.
+- O token fica **somente em memória**, como orienta a API: é preciso entrar de novo após recarregar a página. Um `401` encerra a sessão.
+- O aparelho fica vinculado à primeira conta usada; outra conta não envia nem baixa nada.
+
+### Limitações
+
+- O download só adiciona registros: exclusões feitas em outro aparelho não removem a cópia local.
+- Registros baixados não trazem a confirmação de "técnica controlada", então não disparam a sugestão de aumento de carga.
+- "Apagar tudo" limpa apenas o aparelho; os registros já enviados voltam na próxima sincronização.
+
+### Ativar no GitHub Pages
+
+1. Na API (Render), inclua `https://treinaai.github.io` em `APP_CORS_ALLOWED_ORIGINS`.
+2. No GitHub, em *Settings → Secrets and variables → Actions → Variables*, crie a variável de repositório `TREINAI_API_URL` com a URL HTTPS da API, sem barra final (ex.: `https://treinai-api.onrender.com`).
+3. Rode o workflow *Deploy Angular to GitHub Pages* (ou faça um push na `main`).
+
+Apenas HTTPS é aceito (HTTP só em `localhost`). Para gerar uma build manualmente: `npx ng build --define 'TREINAI_API_URL="https://sua-api"'`.
+
+### Desenvolvimento local
+
+`npm start` usa `http://localhost:8080`, que corresponde ao `docker compose` da API e ao CORS padrão dela (`http://localhost:4200`).
 
 ## Como rodar localmente
 

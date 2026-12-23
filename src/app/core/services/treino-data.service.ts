@@ -1,6 +1,11 @@
 import { signal, computed, effect, inject, Service } from '@angular/core';
-import { DraftSession, Session, Measurement, ExerciseDef, ExerciseEntry, ExerciseNotes, ExerciseVariant, ProgramId, RecordedExercise, SetData } from '../models/app.models';
-import { lerEstadoLocal, LocalWorkoutState, STORAGE_KEY } from '../data/local-workout-state';
+import {
+  DraftSession, Session, Measurement, ExerciseDef, ExerciseEntry, ExerciseNotes, ExerciseVariant, ProgramId, RecordedExercise,
+  SetData, SyncRecordType, SyncState
+} from '../models/app.models';
+import { lerEstadoLocal, LocalWorkoutState, STORAGE_KEY, syncVazio } from '../data/local-workout-state';
+import { ApiMeasurement, ApiSession } from '../sync/api.models';
+import { medicaoDaApi, novoUuid, sessaoDaApi } from '../sync/api-mapping';
 import { todayISO } from '../utils/format.util';
 import { compararSeries, melhorSerie, podeAumentar, serieValida } from '../utils/workout-progress.util';
 import { WorkoutCatalogService } from './workout-catalog.service';
@@ -26,6 +31,8 @@ export class TreinoDataService {
   public readonly sessions = signal<Session[]>([]);
   public readonly evo = signal<Measurement[]>([]);
   public readonly draft = signal<DraftSession | null>(null);
+  /** Estado da sincronização com a API (persistido junto com os dados locais). */
+  public readonly sync = signal<SyncState>(syncVazio());
   public readonly erroArmazenamento = signal<string | null>(null);
   public readonly leituraBloqueada = signal(false);
 
@@ -66,7 +73,8 @@ export class TreinoDataService {
         programa: this.programa(),
         sessions: this.sessions(),
         evo: this.evo(),
-        draft: this.draft()
+        draft: this.draft(),
+        sync: this.sync()
       };
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -101,6 +109,7 @@ export class TreinoDataService {
       this.evo.set(state.evo);
       this.draft.set(state.draft);
       this.programa.set(state.programa);
+      this.sync.set(state.sync);
     } catch (e) {
       console.error('Erro ao carregar dados locais', e);
       this.leituraBloqueada.set(true);
@@ -252,6 +261,7 @@ export class TreinoDataService {
       semana: d.semana,
       treino: d.treino,
       treinoNome: template.nome,
+      clientId: novoUuid(),
       entradas
     };
 
@@ -265,18 +275,123 @@ export class TreinoDataService {
   }
 
   deleteSession(id: number) {
+    this.registrarExclusao('session', this.sessions().find(s => s.id === id)?.clientId);
     this.sessions.update(prev => prev.filter(s => s.id !== id));
   }
 
   addEvo(measurement: Omit<Measurement, 'id'>) {
     if (this.leituraBloqueada()) return;
     this.evo.update(prev => [
-      ...prev, { ...measurement, id: prev.reduce((id, medicao) => Math.max(id, medicao.id + 1), Date.now()) }
+      ...prev,
+      { ...measurement, clientId: novoUuid(), id: prev.reduce((id, medicao) => Math.max(id, medicao.id + 1), Date.now()) }
     ]);
   }
 
   removeEvo(id: number) {
+    this.registrarExclusao('measurement', this.evo().find(m => m.id === id)?.clientId);
     this.evo.update(prev => prev.filter(m => m.id !== id));
+  }
+
+  /** Só registros que já saíram do aparelho (confirmados ou com envio iniciado) precisam ser excluídos na API. */
+  private registrarExclusao(tipo: SyncRecordType, clientId?: string) {
+    if (!clientId) return;
+    this.sync.update(sync => {
+      const saiu = sync.enviados.includes(clientId) || sync.envios.some(e => e.clientId === clientId);
+      return {
+        ...sync,
+        enviados: sync.enviados.filter(id => id !== clientId),
+        envios: sync.envios.filter(e => e.clientId !== clientId),
+        problemas: sync.problemas.filter(p => p.clientId !== clientId),
+        exclusoes: saiu ? [...sync.exclusoes, { tipo, clientId }] : sync.exclusoes
+      };
+    });
+  }
+
+  definirConta(contaId: string) {
+    this.sync.update(sync => ({ ...sync, contaId }));
+  }
+
+  /** Atribui clientIds a registros antigos, identificados pelo id local. */
+  definirClientIds(tipo: SyncRecordType, ids: Map<number, string>) {
+    const aplicar = <T extends { id: number; clientId?: string }>(lista: T[]) =>
+      lista.map(r => (!r.clientId && ids.has(r.id) ? { ...r, clientId: ids.get(r.id)! } : r));
+    if (tipo === 'session') this.sessions.update(aplicar);
+    else this.evo.update(aplicar);
+  }
+
+  adicionarEnvios(envios: SyncState['envios']) {
+    if (envios.length) this.sync.update(sync => ({ ...sync, envios: [...sync.envios, ...envios] }));
+  }
+
+  confirmarEnvio(clientId: string) {
+    this.sync.update(sync => ({
+      ...sync,
+      envios: sync.envios.filter(e => e.clientId !== clientId),
+      enviados: sync.enviados.includes(clientId) ? sync.enviados : [...sync.enviados, clientId]
+    }));
+  }
+
+  registrarProblema(problema: SyncState['problemas'][number]) {
+    this.sync.update(sync => ({
+      ...sync,
+      envios: sync.envios.filter(e => e.clientId !== problema.clientId),
+      problemas: [...sync.problemas.filter(p => p.clientId !== problema.clientId), problema]
+    }));
+  }
+
+  concluirExclusao(clientId: string) {
+    this.sync.update(sync => ({ ...sync, exclusoes: sync.exclusoes.filter(e => e.clientId !== clientId) }));
+  }
+
+  descartarEnvio(clientId: string) {
+    this.sync.update(sync => ({ ...sync, envios: sync.envios.filter(e => e.clientId !== clientId) }));
+  }
+
+  /** Permite reenviar registros recusados; o conteúdo é recalculado na próxima sincronização. */
+  limparProblemas() {
+    this.sync.update(sync => ({ ...sync, problemas: [] }));
+  }
+
+  /**
+   * Adiciona registros da conta que ainda não estão neste aparelho, sem alterar os existentes.
+   * Sessões são inseridas pela data para que o próximo treino considere treinos feitos em outros aparelhos.
+   */
+  importar(sessoesApi: ApiSession[], medicoesApi: ApiMeasurement[]) {
+    const sync = this.sync();
+    const ignorar = new Set([...sync.exclusoes.map(e => e.clientId)]);
+    let proximoId = [...this.sessions(), ...this.evo()].reduce((id, r) => Math.max(id, r.id + 1), Date.now());
+    // A paginação da API pode repetir um registro se outro aparelho inserir dados durante o download.
+    const novos = (ids: (string | undefined)[], lista: { clientId: string }[]) => {
+      const vistos = new Set(ids);
+      return lista.filter(r => {
+        if (vistos.has(r.clientId) || ignorar.has(r.clientId)) return false;
+        vistos.add(r.clientId);
+        return true;
+      });
+    };
+
+    const sessoes = novos(this.sessions().map(s => s.clientId), sessoesApi) as ApiSession[];
+    const medicoes = novos(this.evo().map(m => m.clientId), medicoesApi) as ApiMeasurement[];
+    if (!sessoes.length && !medicoes.length) return;
+
+    const catalogo = this.catalog.templates();
+    const ordenar = <T extends { clientId: string }>(lista: T[], data: (r: T) => string) =>
+      [...lista].sort((a, b) => data(a).localeCompare(data(b)) || a.clientId.localeCompare(b.clientId));
+    const inserir = <T extends { data: string }>(lista: T[], novo: T) => {
+      let i = lista.length;
+      while (i > 0 && lista[i - 1].data > novo.data) i--;
+      return [...lista.slice(0, i), novo, ...lista.slice(i)];
+    };
+
+    let listaSessoes = this.sessions();
+    for (const s of ordenar(sessoes, r => r.trainingDate)) listaSessoes = inserir(listaSessoes, sessaoDaApi(s, proximoId++, catalogo));
+    let listaMedicoes = this.evo();
+    for (const m of ordenar(medicoes, r => r.measurementDate)) listaMedicoes = [...listaMedicoes, medicaoDaApi(m, proximoId++)];
+
+    this.sessions.set(listaSessoes);
+    this.evo.set(listaMedicoes);
+    const baixados = [...sessoes, ...medicoes].map(r => r.clientId);
+    this.sync.update(atual => ({ ...atual, enviados: [...new Set([...atual.enviados, ...baixados])] }));
   }
 
   /** Apaga sessões, medições e o treino em andamento. Não pode ser desfeito. */
@@ -285,6 +400,7 @@ export class TreinoDataService {
     this.sessions.set([]);
     this.evo.set([]);
     this.draft.set(null);
+    this.sync.set(syncVazio());
   }
 
   /** Exporta sessões de treino e medições corporais em um arquivo CSV. */

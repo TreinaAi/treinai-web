@@ -31,7 +31,13 @@ jobs:
         run: npm ci
 
       - name: Build Angular app
-        run: npx ng build --configuration production --base-href "/treinai-web/"
+        # Defina a variável do repositório TREINAI_API_URL (ex.: https://treinai-api.onrender.com) para ativar a
+        # sincronização. Sem ela, o app é publicado apenas com armazenamento local.
+        env:
+          TREINAI_API_URL: ${{ vars.TREINAI_API_URL }}
+        run: |
+          API_URL_LITERAL=$(node -e 'process.stdout.write(JSON.stringify(process.env.TREINAI_API_URL || ""))')
+          npx ng build --configuration production --base-href "/treinai-web/" --define "TREINAI_API_URL=$API_URL_LITERAL"
 
       - name: Fix SPA routing (404 fallback)
         run: cp dist/treinai-web/browser/index.html dist/treinai-web/browser/404.html

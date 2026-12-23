@@ -4,6 +4,10 @@
     <h1>TreinAi</h1>
     <p>{{ subtitle() }}</p>
   </div>
+  @if (sync.habilitado) {
+    <a class="sync-pill" [class.alerta]="syncStatus().alerta" routerLink="/guide" fragment="conta"
+       [attr.aria-label]="'Sincronização: ' + syncStatus().texto">☁ {{ syncStatus().texto }}</a>
+  }
 </header>
 
 <main [class.timer-active]="timer.visible()">
