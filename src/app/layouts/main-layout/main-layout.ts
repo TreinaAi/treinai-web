@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { TreinoDataService } from '../../core/services/treino-data.service';
+import { SyncService } from '../../core/sync/sync.service';
 import { RestTimerService } from '../../core/services/rest-timer.service';
 import { RestTimerBarComponent } from '../../shared/rest-timer-bar/rest-timer-bar';
 import { ToastComponent } from '../../shared/toast/toast';
@@ -17,6 +18,18 @@ import { ToastComponent } from '../../shared/toast/toast';
 export class MainLayoutComponent {
   private router = inject(Router);
   public db = inject(TreinoDataService);
+  public sync = inject(SyncService);
+
+  /** Resumo curto da sincronização exibido no topo (apenas quando a API está configurada). */
+  public syncStatus = computed(() => {
+    const sync = this.sync;
+    if (!sync.usuario()) return { texto: 'Entrar', alerta: sync.pendentes() > 0 };
+    if (sync.sincronizando()) return { texto: 'Sincronizando…', alerta: false };
+    if (sync.problemas().length || sync.mensagem()) return { texto: 'Verificar', alerta: true };
+    if (!sync.online()) return { texto: 'Offline', alerta: sync.pendentes() > 0 };
+    if (sync.pendentes()) return { texto: `${sync.pendentes()} pendente(s)`, alerta: false };
+    return { texto: 'Sincronizado', alerta: false };
+  });
   public timer = inject(RestTimerService);
 
   private urlAtual = toSignal(

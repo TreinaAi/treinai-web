@@ -88,11 +88,16 @@ export interface RecordedExercise extends ExerciseNotes {
 
 export interface Session extends Omit<DraftSession, 'entradas' | 'template'> {
   treinoNome?: string;
+  /** Identificador estável usado na sincronização com a API. */
+  clientId?: string;
+  /** Observações gerais da sessão (hoje só preenchidas por registros baixados da API). */
+  observacoes?: string;
   entradas: RecordedExercise[];
 }
 
 export interface Measurement {
   id: number;
+  clientId?: string;
   data: string;
   peso: string;
   cintura: string;
@@ -101,4 +106,19 @@ export interface Measurement {
   coxa: string;
   sono: string;
   observacoes: string;
+}
+
+export type SyncRecordType = 'session' | 'measurement';
+
+export interface SyncState {
+  /** Conta à qual os registros deste aparelho foram vinculados na primeira sincronização. */
+  contaId: string | null;
+  /** clientIds já confirmados pela API (enviados ou baixados). */
+  enviados: string[];
+  /** Conteúdo congelado na primeira tentativa de envio, reenviado sem alterações até ser confirmado. */
+  envios: { tipo: SyncRecordType; clientId: string; payload: unknown }[];
+  /** Exclusões locais de registros que podem existir na API. */
+  exclusoes: { tipo: SyncRecordType; clientId: string }[];
+  /** Registros recusados pela API, mantidos apenas neste aparelho até nova tentativa. */
+  problemas: { tipo: SyncRecordType; clientId: string; codigo: 'conflito' | 'rejeitado'; mensagem: string }[];
 }
